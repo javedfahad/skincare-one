@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Dumbbell,
   Flame,
@@ -10,11 +10,14 @@ import {
   TrendingDown,
   Calendar,
 } from 'lucide-react';
-import { AIRecommendationPlan, ProgressLogEntry, UserProfile } from '../types';
+import { AIRecommendationPlan, LanguageCode, ProgressLogEntry, UserProfile } from '../types';
 import { UITranslations } from '../i18n/translations';
+import { UI_EXTRA_LABELS } from '../i18n/uiExtras';
+import { translateProgressTitle } from '../i18n/pdfTranslations';
 
 interface FitnessDashboardPanelProps {
   profile: UserProfile;
+  language: LanguageCode;
   t: UITranslations;
   plan: AIRecommendationPlan;
   progressLogs: ProgressLogEntry[];
@@ -26,6 +29,7 @@ interface FitnessDashboardPanelProps {
 
 export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
   profile,
+  language,
   t,
   plan,
   progressLogs,
@@ -34,6 +38,7 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
   onAddProgressLog,
   onAskCameraCoach,
 }) => {
+  const extra = UI_EXTRA_LABELS[language] || UI_EXTRA_LABELS.en;
   const [logWeight, setLogWeight] = useState<string>(String(profile.weight));
   const [logWorkoutTitle, setLogWorkoutTitle] = useState<string>(
     plan.fitnessPlan.weeklyWorkouts[0]?.title || 'Strength & Core Session'
@@ -42,6 +47,13 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
   const [logCalories, setLogCalories] = useState<string>('340');
   const [logWater, setLogWater] = useState<string>(String(plan.fitnessPlan.dailyHydrationLiters));
   const [logSkincareDone, setLogSkincareDone] = useState<boolean>(true);
+
+  useEffect(() => {
+    const firstTitle = plan.fitnessPlan.weeklyWorkouts[0]?.title;
+    if (firstTitle) {
+      setLogWorkoutTitle(firstTitle);
+    }
+  }, [language, plan.fitnessPlan.weeklyWorkouts]);
 
   const totalSessionsCompleted = progressLogs.length;
   const totalCaloriesLogged = progressLogs.reduce((acc, item) => acc + item.caloriesBurned, 0);
@@ -87,7 +99,7 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
   const genderChartConfig =
     profile.gender === 'Male'
       ? {
-          badge: `${t.genderMap.Male} · Metabolic & Sebum-Control Chart`,
+          badge: `${t.genderMap.Male} · ${extra.maleChartBadge}`,
           barColor: '#2B6CB0',
           barSecondaryColor: '#C94A76',
           bgSoft: '#F2F7FC',
@@ -96,18 +108,17 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
           targetBurn: plan.fitnessPlan.dailyCalorieBurnTarget || 540,
           targetWater: plan.fitnessPlan.dailyHydrationLiters || 3.3,
           proteinGrams: Math.round(weightKg * 1.8),
-          dermNote:
-            'Calibrated for Male physiology: accounts for ~20% denser epidermal thickness, higher androgen-driven pore sebum output, and elevated sweat-electrolyte turnover during resistance training.',
+          dermNote: extra.maleDermNote,
           pillars: [
-            { label: 'Lean Muscle & Strength Output', pct: 89 },
-            { label: 'Sweat & Electrolyte Turnover', pct: 85 },
-            { label: 'T-Zone Pore & Sebum Control', pct: 84 },
-            { label: 'Post-Shave & Barrier Recovery', pct: 81 },
+            { label: extra.malePillars[0], pct: 89 },
+            { label: extra.malePillars[1], pct: 85 },
+            { label: extra.malePillars[2], pct: 84 },
+            { label: extra.malePillars[3], pct: 81 },
           ],
         }
       : profile.gender === 'Other'
       ? {
-          badge: `${t.genderMap.Other} · Custom Holistic Physiology Chart`,
+          badge: `${t.genderMap.Other} · ${extra.otherChartBadge}`,
           barColor: '#7C4D8B',
           barSecondaryColor: '#C94A76',
           bgSoft: '#F8F3FA',
@@ -116,17 +127,16 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
           targetBurn: plan.fitnessPlan.dailyCalorieBurnTarget || 470,
           targetWater: plan.fitnessPlan.dailyHydrationLiters || 2.9,
           proteinGrams: Math.round(weightKg * 1.65),
-          dermNote:
-            'Calibrated for Custom Holistic physiology: balances adaptive metabolic expenditure with pH-neutral microbiome protection and non-comedogenic pore care.',
+          dermNote: extra.otherDermNote,
           pillars: [
-            { label: 'Holistic Strength & Mobility', pct: 87 },
-            { label: 'Hydration & Electrolyte Balance', pct: 86 },
-            { label: 'Microbiome & Pore Equilibrium', pct: 86 },
-            { label: 'Epidermal Barrier Resilience', pct: 84 },
+            { label: extra.otherPillars[0], pct: 87 },
+            { label: extra.otherPillars[1], pct: 86 },
+            { label: extra.otherPillars[2], pct: 86 },
+            { label: extra.otherPillars[3], pct: 84 },
           ],
         }
       : {
-          badge: `${t.genderMap.Female} · Hormonal-Sync & Barrier Chart`,
+          badge: `${t.genderMap.Female} · ${extra.femaleChartBadge}`,
           barColor: '#C94A76',
           barSecondaryColor: '#E57EA3',
           bgSoft: '#FDF2F6',
@@ -135,13 +145,12 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
           targetBurn: plan.fitnessPlan.dailyCalorieBurnTarget || 420,
           targetWater: plan.fitnessPlan.dailyHydrationLiters || 2.6,
           proteinGrams: Math.round(weightKg * 1.5),
-          dermNote:
-            'Calibrated for Female physiology: supports lipid-barrier hydration retention, cycle-reactive pore clarity, and lower-impact joint alignment across strength and Pilates sessions.',
+          dermNote: extra.femaleDermNote,
           pillars: [
-            { label: 'Core & Postural Endurance', pct: 91 },
-            { label: 'Barrier Hydration Retention', pct: 88 },
-            { label: 'Acne & Pore Clarity Index', pct: 86 },
-            { label: 'Aerobic & Mobility Recovery', pct: 89 },
+            { label: extra.femalePillars[0], pct: 91 },
+            { label: extra.femalePillars[1], pct: 88 },
+            { label: extra.femalePillars[2], pct: 86 },
+            { label: extra.femalePillars[3], pct: 89 },
           ],
         };
 
@@ -187,7 +196,7 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
             <Droplets className="w-4 h-4 text-[#C94A76]" />
           </div>
           <p className="mt-2 text-2xl font-bold text-[#2A1820] font-mono-tabular">
-            {genderChartConfig.targetWater} L / day
+            {genderChartConfig.targetWater} {extra.lPerDayUnit}
           </p>
           <p className="mt-1 text-xs text-[#6E4453]">
             {t.fitnessKpiAvg7d}{' '}
@@ -230,12 +239,12 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
 
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <div className="px-3.5 py-2 rounded-2xl bg-[#FDF6F8] border border-[#F0D4DF]">
-              <span className="text-[#7A4B5B] block text-[11px]">Resting BMR ({t.genderMap[profile.gender]})</span>
-              <strong className="font-mono-tabular text-sm text-[#2A1820]">{estimatedBmr} kcal/day</strong>
+              <span className="text-[#7A4B5B] block text-[11px]">{extra.restingBmrLabel} ({t.genderMap[profile.gender]})</span>
+              <strong className="font-mono-tabular text-sm text-[#2A1820]">{estimatedBmr} {extra.kcalPerDayUnit}</strong>
             </div>
             <div className="px-3.5 py-2 rounded-2xl bg-[#FDF6F8] border border-[#F0D4DF]">
-              <span className="text-[#7A4B5B] block text-[11px]">Recovery Protein Target</span>
-              <strong className="font-mono-tabular text-sm text-[#2A1820]">{genderChartConfig.proteinGrams} g/day</strong>
+              <span className="text-[#7A4B5B] block text-[11px]">{extra.recoveryProteinLabel}</span>
+              <strong className="font-mono-tabular text-sm text-[#2A1820]">{genderChartConfig.proteinGrams} {extra.gPerDayUnit}</strong>
             </div>
           </div>
         </div>
@@ -245,7 +254,7 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
           <div className="lg:col-span-7 rounded-2xl bg-[#FDF8FA] border border-[#F0D4DF] p-5 space-y-4">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-[#2A1820]">
-                {t.genderMap[profile.gender]} Calorie &amp; Hydration Curve (Last 4 Sessions)
+                {t.genderMap[profile.gender]} · {extra.calorieHydrationCurveTitle}
               </span>
               <div className="flex items-center gap-3 text-[11px] font-semibold">
                 <span className="inline-flex items-center gap-1">
@@ -253,14 +262,14 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
                     className="w-2.5 h-2.5 rounded-xs inline-block"
                     style={{ backgroundColor: genderChartConfig.barColor }}
                   />
-                  <span>Calorie Burn</span>
+                  <span>{extra.calorieBurnLegend}</span>
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span
                     className="w-2.5 h-2.5 rounded-xs inline-block"
                     style={{ backgroundColor: genderChartConfig.barSecondaryColor }}
                   />
-                  <span>Water (L)</span>
+                  <span>{extra.waterLegend}</span>
                 </span>
               </div>
             </div>
@@ -319,7 +328,7 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
                         {entry.caloriesBurned} kcal
                       </div>
                       <div className="text-[10px] text-[#7A4B5B]">
-                        Target: {genderChartConfig.targetBurn}
+                        {extra.targetLabel}: {genderChartConfig.targetBurn}
                       </div>
                     </div>
                   </div>
@@ -402,7 +411,7 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
                         <span aria-hidden="true">·</span>
                         <span>{workout.workoutType}</span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono-tabular">{workout.durationMinutes} min</span>
+                        <span className="font-mono-tabular">{workout.durationMinutes} {extra.minShortUnit}</span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono-tabular">~{workout.estimatedCalories} kcal</span>
                       </div>
@@ -632,12 +641,14 @@ export const FitnessDashboardPanel: React.FC<FitnessDashboardPanelProps> = ({
                   .map((entry) => (
                     <tr key={entry.id} className="hover:bg-[#FDF7F9]">
                       <td className="py-3 pr-3 font-mono-tabular whitespace-nowrap">{entry.date}</td>
-                      <td className="py-3 px-3 font-medium">{entry.workoutTitle}</td>
+                      <td className="py-3 px-3 font-medium">
+                        {translateProgressTitle(entry.workoutTitle, language)}
+                      </td>
                       <td className="py-3 px-3 font-mono-tabular whitespace-nowrap">
                         {entry.weight} {profile.weightUnit}
                       </td>
                       <td className="py-3 px-3 font-mono-tabular whitespace-nowrap">
-                        {entry.caloriesBurned} kcal ({entry.durationMinutes}m)
+                        {entry.caloriesBurned} kcal ({entry.durationMinutes} {extra.minShortUnit})
                       </td>
                       <td className="py-3 px-3 font-mono-tabular whitespace-nowrap">{entry.waterLiters} L</td>
                       <td className="py-3 pl-3 whitespace-nowrap font-semibold text-[#2E7D5B]">

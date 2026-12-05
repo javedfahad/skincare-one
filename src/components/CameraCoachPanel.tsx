@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { CameraAnalysisResult, LanguageCode, UserProfile } from '../types';
 import { UITranslations } from '../i18n/translations';
+import { UI_EXTRA_LABELS } from '../i18n/uiExtras';
 
 interface CameraCoachPanelProps {
   profile: UserProfile;
@@ -116,6 +117,7 @@ export const CameraCoachPanel: React.FC<CameraCoachPanelProps> = ({
   onContinueToPlan,
   onNotify,
 }) => {
+  const extra = UI_EXTRA_LABELS[language] || UI_EXTRA_LABELS.en;
   const [scanMode, setScanMode] = useState<'exercise' | 'skin'>('exercise');
   const [cameraActive, setCameraActive] = useState(false);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
@@ -160,9 +162,7 @@ export const CameraCoachPanel: React.FC<CameraCoachPanelProps> = ({
         }
       }, 80);
     } catch {
-      setErrorMsg(
-        'Live webcam access was not granted or no camera was detected. Use Upload Picture below or click any instant test snapshot.'
-      );
+      setErrorMsg(extra.cameraPermissionError);
     }
   };
 
@@ -240,92 +240,55 @@ export const CameraCoachPanel: React.FC<CameraCoachPanelProps> = ({
       }
       onAnalysisComplete(data);
     } catch {
-      // Standalone / offline laptop fallback so BellaCare_prototipo.html works 100% on any computer
-      const isEs = language === 'es';
+      // Standalone / offline laptop fallback localized in all 9 languages
       const effectiveAge = profile.age > 0 ? profile.age : 25;
       const effectiveWeight = profile.weight > 0 ? profile.weight : 62;
+      const liters = profile.gender === 'Male' ? '3.3' : profile.gender === 'Other' ? '2.9' : '2.6';
+      const localizedGender = t.genderMap[profile.gender] || profile.gender;
+      const localizedSkin = t.skinTypesMap[profile.skinType] || profile.skinType;
+      const localizedAllergens =
+        profile.allergies.map((a) => t.allergyMap[a] || a).join(', ') || extra.noneWord;
+
+      const fillTpl = (tpl: string) =>
+        tpl
+          .replace('{liters}', liters)
+          .replace('{name}', profile.name)
+          .replace('{gender}', localizedGender)
+          .replace('{age}', String(effectiveAge))
+          .replace('{weight}', String(effectiveWeight))
+          .replace('{unit}', profile.weightUnit)
+          .replace('{exercise}', targetExercise);
+
       const fallbackResult: CameraAnalysisResult =
         activeMode === 'skin'
           ? {
               mode: 'skin',
-              detectedSubject: isEs
-                ? `Análisis Facial y Poros (${t.skinTypesMap[profile.skinType] || profile.skinType})`
-                : `Facial Barrier & Pore Scan (${t.skinTypesMap[profile.skinType] || profile.skinType})`,
-              confidenceOrSafetyNote: isEs
-                ? 'Evaluación dermatológica completada · Protocolo 100% libre de alérgenos y no comedogénico'
-                : 'Dermatological assessment complete · 100% allergy-safe & non-comedogenic protocol',
-              stepByStepInstructions: isEs
-                ? [
-                    'Limpia la zona T y mejillas con Agua Micelar Suave (0% alcohol, 0% perfume) en los primeros 10 minutos tras sudar.',
-                    'Aplica 3 gotas de Sérum Hipoalergénico B5 + Niacinamida 4% sobre piel húmeda para desinflamar poros y prevenir brotes de acné.',
-                    'Sella la hidratación con gel-crema de ceramidas sin aceites pesados y aplica protector solar mineral SPF 50+.',
-                  ]
-                : [
-                    'Cleanse T-zone and cheeks with soothing Micellar Water (0% alcohol, 0% perfume) within 10 minutes after sweating.',
-                    'Press 3 drops of Hypoallergenic B5 + 4% Niacinamide Serum onto damp skin to refine pores and calm acne redness.',
-                    'Seal barrier hydration with oil-free Ceramide Gel-Cream and finish with non-comedogenic SPF 50+.',
-                  ],
-              keyCorrectionsOrWarnings: isEs
-                ? [
-                    'Evita tocar o presionar poros y granitos con las manos sin lavar.',
-                    'Evita productos con fragancias artificiales, parabenos, alcohol desnaturalizado o aceites comedogénicos.',
-                    `Excluidos tus alérgenos seleccionados: ${profile.allergies.join(', ') || 'Fragancias y Parabenos'}.`,
-                  ]
-                : [
-                    'Avoid touching or squeezing pores and blemishes with unwashed hands.',
-                    'Avoid products containing synthetic fragrances, parabens, denatured alcohol, or heavy pore-clogging oils.',
-                    `Strictly excluded your selected allergens: ${profile.allergies.join(', ') || 'Fragrances & Parabens'}.`,
-                  ],
-              breathingOrHydrationCadence: isEs
-                ? `Bebe ${profile.gender === 'Male' ? '3.3' : '2.6'} Litros de agua al día (~11 vasos) distribuidos entre la mañana, el entrenamiento y la tarde.`
-                : `Drink ${profile.gender === 'Male' ? '3.3' : '2.6'} Liters of water daily distributed across morning waking, workout recovery, and afternoon hydration.`,
-              ageWeightPersonalization: isEs
-                ? `Personalizado para ${profile.name} (${t.genderMap[profile.gender] || profile.gender}, ${effectiveAge} años, ${effectiveWeight} ${profile.weightUnit}).`
-                : `Calibrated for ${profile.name} (${t.genderMap[profile.gender] || profile.gender}, ${effectiveAge} yrs, ${effectiveWeight} ${profile.weightUnit}).`,
-              skincareSynergyTip: isEs
-                ? 'Rocía agua termal fría justo al terminar tu ejercicio para bajar la temperatura facial y evitar que el sebo obstruya los poros.'
-                : 'Mist cool thermal spring water immediately post-workout to lower skin surface heat and prevent sebum oxidation inside pores.',
+              detectedSubject: `${extra.offlineSkinSubjectPrefix} (${localizedSkin})`,
+              confidenceOrSafetyNote: extra.offlineSkinSafety,
+              stepByStepInstructions: [...extra.offlineSkinSteps],
+              keyCorrectionsOrWarnings: [
+                extra.offlineSkinWarnings[0],
+                extra.offlineSkinWarnings[1],
+                `${extra.offlineSkinWarnings[2]} ${localizedAllergens}.`,
+              ],
+              breathingOrHydrationCadence: fillTpl(extra.offlineSkinHydrationTpl),
+              ageWeightPersonalization: fillTpl(extra.offlineSkinPersonalizationTpl),
+              skincareSynergyTip: extra.offlineSkinSynergy,
               analyzedAt: new Date().toISOString(),
             }
           : {
               mode: 'exercise',
-              detectedSubject: isEs
-                ? `Guía Biomecánica: ${targetExercise}`
-                : `Biomechanical Form Guide: ${targetExercise}`,
-              confidenceOrSafetyNote: isEs
-                ? 'Alineación articular verificada · Adaptado a tu edad, peso y género'
-                : 'Joint alignment verified · Calibrated for your age, weight, and gender',
-              stepByStepInstructions: isEs
-                ? [
-                    `Posición inicial para ${targetExercise}: coloca los pies al ancho de los hombros, activa el abdomen (core) y mantén la columna neutral.`,
-                    'Fase excéntrica (bajada): desciende de forma controlada durante 3 segundos manteniendo las rodillas alineadas con la punta de los pies.',
-                    'Fase concéntrica (subida): impulsa desde los talones exhalando el aire sin arquear la zona lumbar.',
-                  ]
-                : [
-                    `Setup for ${targetExercise}: plant feet shoulder-width apart, brace your deep core, and maintain a neutral spine.`,
-                    'Eccentric phase: lower with a controlled 3-second tempo while tracking knees in line with your second toes.',
-                    'Concentric drive: press smoothly through mid-foot and heels while exhaling; avoid lower-back hyperextension.',
-                  ],
-              keyCorrectionsOrWarnings: isEs
-                ? [
-                    'Evita que las rodillas colapsen hacia adentro (valgo) durante el esfuerzo.',
-                    'No contengas la respiración ni encorves los hombros hacia adelante.',
-                    'Usa una toalla limpia de microfibra en el banco o colchoneta para proteger tus poros del sudor.',
-                  ]
-                : [
-                    'Prevent knees from caving inward (valgus collapse) under load.',
-                    'Do not round your upper back or hold your breath at the bottom of the movement.',
-                    'Place a clean microfiber towel on equipment surfaces to protect facial pores from sweat bacteria.',
-                  ],
-              breathingOrHydrationCadence: isEs
-                ? 'Inhala profundo en 3 segundos al bajar, exhala firme en 2 segundos al subir; toma 150 ml de agua entre cada serie.'
-                : 'Inhale for 3 seconds on the descent, exhale forcefully for 2 seconds on the effort; sip 150 ml of water between sets.',
-              ageWeightPersonalization: isEs
-                ? `Carga y volumen ajustados para ${profile.name} (${t.genderMap[profile.gender] || profile.gender}, ${effectiveAge} años, ${effectiveWeight} ${profile.weightUnit}): 3–4 series de 10–12 repeticiones controladas.`
-                : `Load and tempo scaled for ${profile.name} (${t.genderMap[profile.gender] || profile.gender}, ${effectiveAge} yrs, ${effectiveWeight} ${profile.weightUnit}): 3–4 sets of 10–12 controlled reps.`,
-              skincareSynergyTip: isEs
-                ? 'Limpia el sudor con toques suaves sin frotar y aplica tu limpieza micelar dentro de los 10 minutos posteriores a terminar.'
-                : 'Pat sweat gently with a clean towel without rubbing and perform your micellar pore reset within 10 minutes of finishing.',
+              detectedSubject: `${extra.offlineExSubjectPrefix}: ${targetExercise}`,
+              confidenceOrSafetyNote: extra.offlineExSafety,
+              stepByStepInstructions: [
+                fillTpl(extra.offlineExSteps[0]),
+                extra.offlineExSteps[1],
+                extra.offlineExSteps[2],
+              ],
+              keyCorrectionsOrWarnings: [...extra.offlineExWarnings],
+              breathingOrHydrationCadence: extra.offlineExBreathing,
+              ageWeightPersonalization: fillTpl(extra.offlineExPersonalizationTpl),
+              skincareSynergyTip: extra.offlineExSynergy,
               analyzedAt: new Date().toISOString(),
             };
       onAnalysisComplete(fallbackResult);
@@ -430,7 +393,7 @@ export const CameraCoachPanel: React.FC<CameraCoachPanelProps> = ({
                 <CheckCircle2 className="w-4 h-4 text-[#C94A76] shrink-0 mt-0.5" />
                 <span>
                   {scanMode === 'exercise'
-                    ? `${t.scannerBullet2Ex} (${profile.age || 0} yrs · ${profile.weight || 0} ${profile.weightUnit})`
+                    ? `${t.scannerBullet2Ex} (${profile.age || 0} ${extra.yrsWord} · ${profile.weight || 0} ${profile.weightUnit})`
                     : `${t.scannerBullet2Skin} (${t.skinTypesMap[profile.skinType] || profile.skinType})`}
                 </span>
               </li>
@@ -698,7 +661,7 @@ export const CameraCoachPanel: React.FC<CameraCoachPanelProps> = ({
                 </div>
                 <div>
                   <span className="font-bold text-[#2A1820]">
-                    {profile.age || 0} yrs / {profile.weight || 0} {profile.weightUnit}:{' '}
+                    {profile.age || 0} {extra.yrsWord} / {profile.weight || 0} {profile.weightUnit}:{' '}
                   </span>
                   <span>{analysisResult.ageWeightPersonalization}</span>
                 </div>

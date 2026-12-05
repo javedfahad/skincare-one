@@ -43,6 +43,7 @@ import {
   UI_TRANSLATIONS,
   getLocalizedPlanPreset,
 } from './i18n/translations';
+import { UI_EXTRA_LABELS } from './i18n/uiExtras';
 import { ProductBottleArt } from './components/ProductBottleArt';
 import { CameraCoachPanel } from './components/CameraCoachPanel';
 import { FitnessDashboardPanel } from './components/FitnessDashboardPanel';
@@ -124,6 +125,8 @@ export default function App() {
 
   const [basePlan, setBasePlan] = useState<AIRecommendationPlan>(INITIAL_RECOMMENDATION_PLAN);
   const [hasCustomAiPlan, setHasCustomAiPlan] = useState<boolean>(false);
+  const [customAiPlanLang, setCustomAiPlanLang] = useState<LanguageCode | null>(null);
+  const [hasEditedFitnessGoal, setHasEditedFitnessGoal] = useState<boolean>(false);
   const [isGeneratingPlan, setIsGeneratingPlan] = useState<boolean>(false);
   const [planError, setPlanError] = useState<string | null>(null);
 
@@ -139,6 +142,7 @@ export default function App() {
     'Dumbbell Goblet Squat'
   );
   const [cameraResult, setCameraResult] = useState<CameraAnalysisResult | null>(null);
+  const [cameraResultLang, setCameraResultLang] = useState<LanguageCode | null>(null);
 
   // Membership Registration State
   const [memberName, setMemberName] = useState<string>(INITIAL_PROFILE.name);
@@ -149,8 +153,10 @@ export default function App() {
 
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const userManuallySelectedLanguageRef = useRef<boolean>(false);
 
   const t = UI_TRANSLATIONS[language] || UI_TRANSLATIONS.en;
+  const extra = UI_EXTRA_LABELS[language] || UI_EXTRA_LABELS.en;
   const currentLangOption =
     SUPPORTED_LANGUAGES.find((l) => l.code === language) || SUPPORTED_LANGUAGES[0];
 
@@ -165,18 +171,26 @@ export default function App() {
   }, [toastMessage]);
 
   const plan: AIRecommendationPlan = useMemo(() => {
-    if (hasCustomAiPlan) {
+    if (hasCustomAiPlan && customAiPlanLang === language) {
       return basePlan;
     }
     return getLocalizedPlanPreset(
       language,
-      basePlan,
+      INITIAL_RECOMMENDATION_PLAN,
       profile,
       geolocation.country,
       geolocation.city,
       geolocation.currency
     );
-  }, [hasCustomAiPlan, language, basePlan, profile, geolocation]);
+  }, [hasCustomAiPlan, customAiPlanLang, language, basePlan, profile, geolocation]);
+
+  // Keep selected exercise synced to the active language's localized exercises
+  useEffect(() => {
+    const firstEx = plan.fitnessPlan.weeklyWorkouts[0]?.exercises[0]?.name;
+    if (firstEx) {
+      setSelectedExerciseForCamera(firstEx);
+    }
+  }, [language, plan.fitnessPlan.weeklyWorkouts]);
 
   const scrollToWorkspace = (targetTab?: ActiveTab) => {
     if (targetTab) {
@@ -187,7 +201,7 @@ export default function App() {
     }, 40);
   };
 
-  // Silent background check of user country & language on mount (no Geolocation API UI clutter)
+  // Silent background check of user country & language on mount (never overwrites user-chosen language)
   useEffect(() => {
     const fetchInitialGeolocation = async () => {
       try {
@@ -201,7 +215,7 @@ export default function App() {
             countryCode: data.countryCode,
             city: data.city,
           }));
-          if (data.detectedLanguage) {
+          if (data.detectedLanguage && !userManuallySelectedLanguageRef.current) {
             setLanguage(data.detectedLanguage);
           }
         }
@@ -213,10 +227,19 @@ export default function App() {
   }, []);
 
   const handleLanguageChange = (newLang: LanguageCode) => {
+    userManuallySelectedLanguageRef.current = true;
     setLanguage(newLang);
     setHasCustomAiPlan(false);
+    setCustomAiPlanLang(null);
+    if (!hasEditedFitnessGoal) {
+      setProfile((prev) => ({
+        ...prev,
+        fitnessGoal: UI_EXTRA_LABELS[newLang]?.defaultFitnessGoal || prev.fitnessGoal,
+      }));
+    }
     const langObj = SUPPORTED_LANGUAGES.find((l) => l.code === newLang);
-    showToast(`Language changed to ${langObj?.nativeName || newLang}`);
+    const nextExtra = UI_EXTRA_LABELS[newLang] || UI_EXTRA_LABELS.en;
+    showToast(`${nextExtra.languageChangedPrefix} ${langObj?.nativeName || newLang}`);
   };
 
   const handleCountryOverride = async (countryCode: string) => {
@@ -232,8 +255,10 @@ export default function App() {
           city: data.city,
         }));
         if (autoSyncLanguageWithCountry && data.detectedLanguage) {
+          userManuallySelectedLanguageRef.current = true;
           setLanguage(data.detectedLanguage);
           setHasCustomAiPlan(false);
+          setCustomAiPlanLang(null);
           showToast(`${data.country} · ${data.detectedLanguageName}`);
         } else {
           showToast(`${data.city}, ${data.country}`);
@@ -277,8 +302,10 @@ export default function App() {
       city: p.city,
     }));
     if (autoSyncLanguageWithCountry) {
+      userManuallySelectedLanguageRef.current = true;
       setLanguage(p.lang);
       setHasCustomAiPlan(false);
+      setCustomAiPlanLang(null);
     }
     showToast(`${p.city}, ${p.country} · ${p.langName}`);
   };
@@ -429,11 +456,12 @@ export default function App() {
       heightCm: profile.heightCm > 0 ? profile.heightCm : 168,
     };
 
+    const requestedLang = language;
     try {
       const response = await fetch('/api/recommendations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile: effectiveProfile, geolocation, language }),
+        body: JSON.stringify({ profile: effectiveProfile, geolocation, language: requestedLang }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -441,6 +469,7 @@ export default function App() {
       }
       setBasePlan(data);
       setHasCustomAiPlan(true);
+      setCustomAiPlanLang(requestedLang);
       if (Array.isArray(data.regionalProducts) && data.regionalProducts.length > 0) {
         setSelectedRegimenProducts(data.regionalProducts.slice(0, 2));
       }
@@ -455,9 +484,9 @@ export default function App() {
         }, 60);
       }
       showToast(`${t.recTitle} — ${effectiveProfile.name}`);
-    } catch (err: unknown) {
+    } catch {
       const fallbackLocalized = getLocalizedPlanPreset(
-        language,
+        requestedLang,
         INITIAL_RECOMMENDATION_PLAN,
         effectiveProfile,
         geolocation.country,
@@ -466,18 +495,14 @@ export default function App() {
       );
       setBasePlan(fallbackLocalized);
       setHasCustomAiPlan(false);
+      setCustomAiPlanLang(null);
       if (destinationTab !== 'scanner') {
         setActiveTab(destinationTab);
         setTimeout(() => {
           workspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }, 60);
       }
-      const message = err instanceof Error ? err.message : '';
-      showToast(
-        message
-          ? `Loaded personalised regional plan (${geolocation.country})`
-          : `${t.recTitle}`
-      );
+      showToast(`${t.recTitle} (${geolocation.country})`);
     } finally {
       setIsGeneratingPlan(false);
     }
@@ -561,14 +586,27 @@ export default function App() {
   }, [plan]);
 
   const handleExportPdf = () => {
+    const exportPlan =
+      hasCustomAiPlan && customAiPlanLang === language
+        ? plan
+        : getLocalizedPlanPreset(
+            language,
+            INITIAL_RECOMMENDATION_PLAN,
+            profile,
+            geolocation.country,
+            geolocation.city,
+            geolocation.currency
+          );
+
     downloadPersonalisedPlanPdf({
       profile,
       geolocation,
-      plan,
-      cameraResult,
+      plan: exportPlan,
+      cameraResult: cameraResult && cameraResultLang === language ? cameraResult : null,
       progressLogs,
+      language,
     });
-    showToast(`${t.downloadPdfBtn} — ${profile.name}`);
+    showToast(`${t.downloadPdfBtn} — ${profile.name} (${currentLangOption.nativeName})`);
   };
 
   // Public shareable URL (automatically converts private ais-dev- URL to public ais-pre- Shared App URL)
@@ -913,10 +951,10 @@ export default function App() {
               type="button"
               onClick={handleCopyPublicLink}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#EBC7D5] bg-white hover:bg-[#FDF2F6] text-xs font-semibold text-[#5C3A47] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="Copy public share link for WhatsApp"
+              title={extra.copyPublicLinkBtn}
             >
               <Copy className="w-3.5 h-3.5 text-[#C94A76]" />
-              <span>Copy Link</span>
+              <span>{extra.copyLinkBtn}</span>
             </button>
 
             <button
@@ -1021,40 +1059,40 @@ export default function App() {
                     const gChart =
                       profile.gender === 'Male'
                         ? {
-                            title: `${t.genderMap.Male} Chart`,
+                            title: `${t.genderMap.Male} · ${extra.chartSuffix}`,
                             color: '#2B6CB0',
                             burn: '540 kcal',
                             water: '3.3 L',
                             bars: [
-                              { label: 'Metabolic Burn', pct: 89 },
-                              { label: 'Hydration Need', pct: 86 },
-                              { label: 'Pore Sebum Load', pct: 84 },
-                              { label: 'Muscle Recovery', pct: 88 },
+                              { label: extra.profileMaleBars[0], pct: 89 },
+                              { label: extra.profileMaleBars[1], pct: 86 },
+                              { label: extra.profileMaleBars[2], pct: 84 },
+                              { label: extra.profileMaleBars[3], pct: 88 },
                             ],
                           }
                         : profile.gender === 'Other'
                         ? {
-                            title: `${t.genderMap.Other} Chart`,
+                            title: `${t.genderMap.Other} · ${extra.chartSuffix}`,
                             color: '#7C4D8B',
                             burn: '470 kcal',
                             water: '2.9 L',
                             bars: [
-                              { label: 'Metabolic Burn', pct: 85 },
-                              { label: 'Hydration Need', pct: 84 },
-                              { label: 'Pore Equilibrium', pct: 86 },
-                              { label: 'Holistic Recovery', pct: 85 },
+                              { label: extra.profileOtherBars[0], pct: 85 },
+                              { label: extra.profileOtherBars[1], pct: 84 },
+                              { label: extra.profileOtherBars[2], pct: 86 },
+                              { label: extra.profileOtherBars[3], pct: 85 },
                             ],
                           }
                         : {
-                            title: `${t.genderMap.Female} Chart`,
+                            title: `${t.genderMap.Female} · ${extra.chartSuffix}`,
                             color: '#C94A76',
                             burn: '420 kcal',
                             water: '2.6 L',
                             bars: [
-                              { label: 'Metabolic Burn', pct: 82 },
-                              { label: 'Barrier Hydration', pct: 90 },
-                              { label: 'Pore & Acne Calm', pct: 87 },
-                              { label: 'Core & Recovery', pct: 89 },
+                              { label: extra.profileFemaleBars[0], pct: 82 },
+                              { label: extra.profileFemaleBars[1], pct: 90 },
+                              { label: extra.profileFemaleBars[2], pct: 87 },
+                              { label: extra.profileFemaleBars[3], pct: 89 },
                             ],
                           };
                     return (
@@ -1116,7 +1154,7 @@ export default function App() {
                       type="text"
                       value={profile.name}
                       onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-                      placeholder="Enter your name"
+                      placeholder={extra.namePlaceholder}
                       className="w-full rounded-xl border border-[#E6C2D0] bg-[#FDF8FA] px-3.5 py-2.5 text-sm text-[#2A1820] focus:outline-none focus:ring-2 focus:ring-[#C94A76]"
                       required
                     />
@@ -1408,7 +1446,7 @@ export default function App() {
                           {t.sessionsPerWeekLabel}
                         </span>
                         <span className="text-xs text-[#6E4453]">
-                          Select how many days per week you work out (choose 0 for No Exercise)
+                          {extra.sessionsPerWeekHint}
                         </span>
                       </div>
 
@@ -1459,7 +1497,7 @@ export default function App() {
                                 isSelectedFreq ? 'text-white/90' : 'text-[#7A4B5B]'
                               }`}
                             >
-                              {n === 1 ? 'day/wk' : 'days/wk'}
+                              {n === 1 ? extra.dayWkShort : extra.daysWkShort}
                             </span>
                           </button>
                         );
@@ -1504,7 +1542,10 @@ export default function App() {
                     <input
                       type="text"
                       value={profile.fitnessGoal}
-                      onChange={(e) => setProfile({ ...profile, fitnessGoal: e.target.value })}
+                      onChange={(e) => {
+                        setHasEditedFitnessGoal(true);
+                        setProfile({ ...profile, fitnessGoal: e.target.value });
+                      }}
                       className="w-full rounded-xl border border-[#E6C2D0] bg-[#FDF8FA] px-3.5 py-2.5 text-sm text-[#2A1820]"
                     />
                   </div>
@@ -1573,7 +1614,7 @@ export default function App() {
                         {t.howMuchWaterTitle}
                       </p>
                       <p className="text-2xl font-bold font-mono-tabular text-[#2A1820]">
-                        {plan.fitnessPlan.dailyHydrationLiters} Liters / day
+                        {plan.fitnessPlan.dailyHydrationLiters} {extra.litersPerDay}
                       </p>
                     </div>
                   </div>
@@ -1733,6 +1774,7 @@ export default function App() {
         {activeTab === 'fitness' && (
           <FitnessDashboardPanel
             profile={profile}
+            language={language}
             t={t}
             plan={plan}
             progressLogs={progressLogs}
@@ -1752,8 +1794,11 @@ export default function App() {
             selectedExercise={selectedExerciseForCamera}
             onSelectExercise={setSelectedExerciseForCamera}
             availableExercises={allExercisesList}
-            analysisResult={cameraResult}
-            onAnalysisComplete={(res) => setCameraResult(res)}
+            analysisResult={cameraResultLang === language ? cameraResult : null}
+            onAnalysisComplete={(res) => {
+              setCameraResult(res);
+              setCameraResultLang(language);
+            }}
             onNotify={showToast}
             onContinueToPlan={() => scrollToWorkspace('recommendations')}
           />
@@ -1777,20 +1822,20 @@ export default function App() {
                 <div className="flex justify-between py-1 border-b border-[#F3E1E8]">
                   <span className="font-semibold">{t.pdfProfileHolder}</span>
                   <span>
-                    {profile.name} ({profile.age || 0} yrs · {formattedHeightSummary} · {profile.weight || 0} {profile.weightUnit} · {t.skinTypesMap[profile.skinType] || profile.skinType})
+                    {profile.name} ({profile.age || 0} {extra.yrsWord} · {formattedHeightSummary} · {profile.weight || 0} {profile.weightUnit} · {t.skinTypesMap[profile.skinType] || profile.skinType})
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-[#F3E1E8]">
-                  <span className="font-semibold">Acne &amp; Pore Concerns</span>
+                  <span className="font-semibold">{extra.acnePoreConcernsLabel}</span>
                   <span>
                     {profile.skinConcerns.map((c) => t.skinConcernsMap[c] || c).join(', ') ||
-                      'General clarity & pore care'}
+                      extra.generalClarityCare}
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-[#F3E1E8]">
                   <span className="font-semibold">{t.howMuchWaterTitle}</span>
                   <span className="font-mono-tabular font-bold text-[#C94A76]">
-                    {plan.fitnessPlan.dailyHydrationLiters} Liters / day
+                    {plan.fitnessPlan.dailyHydrationLiters} {extra.litersPerDay}
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-[#F3E1E8]">
@@ -1801,23 +1846,27 @@ export default function App() {
                 </div>
                 <div className="flex justify-between py-1 border-b border-[#F3E1E8]">
                   <span className="font-semibold">{t.pdfExcludedAllergens}</span>
-                  <span>{profile.allergies.map((a) => t.allergyMap[a] || a).join(', ') || 'None'}</span>
+                  <span>{profile.allergies.map((a) => t.allergyMap[a] || a).join(', ') || extra.noneWord}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-[#F3E1E8]">
                   <span className="font-semibold">{t.pdfIncludedProducts}</span>
                   <span className="font-mono-tabular">
-                    {plan.skincareRoutine.length} steps · {plan.regionalProducts.length} products
+                    {plan.skincareRoutine.length} {extra.stepsWord} · {plan.regionalProducts.length} {extra.productsWord}
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-[#F3E1E8]">
                   <span className="font-semibold">{t.pdfWorkoutSplit}</span>
                   <span className="font-mono-tabular">
-                    {plan.fitnessPlan.weeklyWorkouts.length} sessions/wk · {progressLogs.length} logs
+                    {plan.fitnessPlan.weeklyWorkouts.length} {extra.sessionsWkWord} · {progressLogs.length} {extra.logsWord}
                   </span>
                 </div>
                 <div className="flex justify-between py-1">
                   <span className="font-semibold">{t.pdfCameraAttached}</span>
-                  <span>{cameraResult ? cameraResult.detectedSubject : 'Ready on capture'}</span>
+                  <span>
+                    {cameraResult && cameraResultLang === language
+                      ? cameraResult.detectedSubject
+                      : extra.readyOnCapture}
+                  </span>
                 </div>
               </div>
 
@@ -1826,7 +1875,7 @@ export default function App() {
                 <div className="flex items-center justify-between font-bold text-[#2A1820]">
                   <span className="flex items-center gap-1.5">
                     <Droplets className="w-4 h-4 text-[#C94A76]" />
-                    <span>{t.howMuchWaterTitle}: {plan.fitnessPlan.dailyHydrationLiters} L / day</span>
+                    <span>{t.howMuchWaterTitle}: {plan.fitnessPlan.dailyHydrationLiters} {extra.lPerDayUnit}</span>
                   </span>
                 </div>
                 <p className="text-[11px] text-[#5C3A47]">
@@ -1861,7 +1910,7 @@ export default function App() {
                   className="inline-flex items-center gap-2 px-5 py-3.5 rounded-full bg-[#25D366] hover:bg-[#1EBE5B] text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Download BellaCare_prototipo.html (WhatsApp File)</span>
+                  <span>{extra.downloadHtmlBtn}</span>
                 </button>
 
                 <a
@@ -1871,7 +1920,7 @@ export default function App() {
                   className="inline-flex items-center gap-2 px-4 py-3.5 rounded-full border border-[#25D366] bg-white hover:bg-[#F0FDF4] text-xs font-bold text-[#15803D] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Share2 className="w-4 h-4" />
-                  <span>Share Link on WhatsApp</span>
+                  <span>{extra.shareWhatsappBtn}</span>
                 </a>
 
                 <button
@@ -1880,7 +1929,7 @@ export default function App() {
                   className="inline-flex items-center gap-2 px-4 py-3.5 rounded-full border border-[#E6C2D0] bg-white hover:bg-[#FDF2F6] text-xs font-semibold text-[#5C3A47] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Copy className="w-4 h-4 text-[#C94A76]" />
-                  <span>Copy Public Link</span>
+                  <span>{extra.copyPublicLinkBtn}</span>
                 </button>
               </div>
             </div>
@@ -2097,27 +2146,31 @@ export default function App() {
               <p className="text-xs text-[#6E4453] py-6 text-center">{t.bagEmptyText}</p>
             ) : (
               <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-                {selectedRegimenProducts.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#FDF6F8] border border-[#F0D4DF]"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-[#2A1820]">{item.name}</p>
-                      <p className="text-xs text-[#6E4453]">
-                        {item.brand} · <span className="font-mono-tabular font-semibold">{item.localPrice}</span> · {item.retailerInRegion}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleProductInBag(item)}
-                      className="p-2 rounded-xl hover:bg-[#F7DCE6] text-[#C94A76] cursor-pointer"
-                      title="Remove"
+                {selectedRegimenProducts.map((rawItem) => {
+                  const item =
+                    plan.regionalProducts.find((p) => p.id === rawItem.id) || rawItem;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#FDF6F8] border border-[#F0D4DF]"
                     >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
+                      <div>
+                        <p className="text-sm font-bold text-[#2A1820]">{item.name}</p>
+                        <p className="text-xs text-[#6E4453]">
+                          {item.brand} · <span className="font-mono-tabular font-semibold">{item.localPrice}</span> · {item.retailerInRegion}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleProductInBag(item)}
+                        className="p-2 rounded-xl hover:bg-[#F7DCE6] text-[#C94A76] cursor-pointer"
+                        title={extra.removeWord}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
