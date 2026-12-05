@@ -1,0 +1,6 @@
+{
+  "name": "BellaCare — Personalised Skincare & Fitness AI Studio",
+  "description": "Personalised skincare routines, geolocation-matched regional product recommendations, AI fitness dashboard, camera exercise form coach, and downloadable PDF wellness plans.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
